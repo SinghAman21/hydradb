@@ -304,17 +304,23 @@ async fn run_node(
     let (index_discovery_stop, index_discovery_task) =
         start_index_discovery(Arc::clone(&node), config.cells.clone(), config.index_discovery_interval);
 
+    if config.query_scope_include_descendants {
+        tracing::warn!(
+            namespace = %config.scope.namespace,
+            "client bearer token can access every descendant namespace"
+        );
+    }
+    // The header/database name is a candidate scope; the grant checks it.
     let authorizer = StaticQueryTransportScopeAuthorizer::new().with_bearer_grant(
         token.clone(),
         QueryTransportScopeGrant::graph_namespace(
             config.scope.namespace.clone(),
             config.scope.graph_id.clone(),
-            true,
+            config.query_scope_include_descendants,
             [
                 QueryTransportAction::Read,
                 QueryTransportAction::Write,
                 QueryTransportAction::Cancel,
-                QueryTransportAction::Admin,
             ],
         ),
     )?;

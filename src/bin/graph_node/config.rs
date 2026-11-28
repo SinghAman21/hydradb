@@ -103,6 +103,9 @@ pub struct RuntimeConfig {
     pub planner_statistics_ttl: Duration,
     pub planner_statistics_hint_threshold: u32,
     pub auth_token_file: PathBuf,
+    /// `GRAPH_QUERY_SCOPE_INCLUDE_DESCENDANTS`: let the bearer token reach child
+    /// namespaces of `GRAPH_NAMESPACE`. Off by default; legacy opt-in only.
+    pub query_scope_include_descendants: bool,
     pub tls_certificate: Option<PathBuf>,
     pub tls_private_key: Option<PathBuf>,
     pub allow_plaintext: bool,
@@ -327,6 +330,7 @@ impl RuntimeConfig {
                 PlannerStatisticsConfig::DEFAULT_HINT_THRESHOLD,
             )?,
             auth_token_file: PathBuf::from(value(&values, "GRAPH_AUTH_TOKEN_FILE", "/var/run/secrets/slatedb-graph/auth-token")),
+            query_scope_include_descendants: parse_bool(&values, "GRAPH_QUERY_SCOPE_INCLUDE_DESCENDANTS", false)?,
             tls_certificate,
             tls_private_key,
             allow_plaintext,
@@ -664,4 +668,30 @@ fn parse_bool(values: &BTreeMap<String, String>, name: &str, default: bool) -> C
 
 fn invalid<T>(message: impl Into<String>) -> ConfigResult<T> {
     Err(Error::new(ErrorKind::InvalidInput, message.into()).into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn minimal_values() -> BTreeMap<String, String> {
+        let mut values = BTreeMap::new();
+        // Defaults work; plaintext avoids the TLS requirement.
+        values.insert("GRAPH_ALLOW_PLAINTEXT".to_string(), "true".to_string());
+        values
+    }
+
+    #[test]
+    fn query_scope_descendants_are_off_by_default() {
+        let config = RuntimeConfig::from_values(minimal_values()).expect("runtime config");
+        assert!(!config.query_scope_include_descendants);
+    }
+
+    #[test]
+    fn query_scope_descendants_can_be_opted_in() {
+        let mut values = minimal_values();
+        values.insert("GRAPH_QUERY_SCOPE_INCLUDE_DESCENDANTS".to_string(), "true".to_string());
+        let config = RuntimeConfig::from_values(values).expect("runtime config");
+        assert!(config.query_scope_include_descendants);
+    }
 }

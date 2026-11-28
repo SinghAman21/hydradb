@@ -1542,15 +1542,11 @@ impl ClientQueryService {
         actions: &[QueryTransportAction],
         action_label: &'static str,
     ) -> Result<()> {
+        // `Admin` is not a substitute for the requested data action.
         if actions
             .iter()
             .copied()
             .any(|action| self.inner.config.scope_authorizer.authorize(&session.principal, scope, action))
-            || self
-                .inner
-                .config
-                .scope_authorizer
-                .authorize(&session.principal, scope, QueryTransportAction::Admin)
         {
             return Ok(());
         }
@@ -4009,5 +4005,68 @@ fn client_query_runtime_exceeded(limit_ms: u64) -> GraphError {
         operation: "client_query_runtime",
         elapsed_ms: limit_ms,
         limit_ms,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::query::coordination::{QueryTransportScopeGrant, StaticQueryTransportScopeAuthorizer};
+
+    /// Authorization never reaches the cell, so the client can be inert.
+    struct NoQueries;
+
+    #[async_trait::async_trait]
+    impl QueryCellClient for NoQueries {
+        async fn execute_cypher_rows(&self, _context: QueryContext, _query: &str) -> Result<QueryResultSet> {
+            unreachable!("authorization tests do not execute queries")
+        }
+
+        async fn execute_cypher_rows_page(
+            &self,
+            _context: QueryContext,
+            _query: &str,
+            _cursor: Option<QueryCursorToken>,
+            _page_size: usize,
+        ) -> Result<QueryResultPage> {
+            unreachable!("authorization tests do not execute queries")
+        }
+    }
+
+    #[test]
+    fn admin_only_principal_does_not_implicitly_authorize_data_actions() {
+        const TOKEN: &str = "admin-only-token-32-characters-long";
+        let namespace = NamespacePath::parse("production").expect("valid namespace");
+        let graph_id = GraphId::new("default").expect("valid graph id");
+        let grant = QueryTransportScopeGrant::graph_namespace(namespace.clone(), graph_id, false, [QueryTransportAction::Admin]);
+        let authorizer = Arc::new(
+            StaticQueryTransportScopeAuthorizer::new()
+                .with_bearer_grant(TOKEN, grant)
+                .expect("valid bearer grant"),
+        );
+        let service = ClientQueryService::new(
+            Arc::new(NoQueries),
+            ClientQueryServiceConfig::default()
+                .with_required_bearer_token(TOKEN)
+                .with_scope_authorizer(authorizer),
+        )
+        .expect("client query service");
+        let session = service
+            .authenticate(
+                &ClientQueryCredentials::Bearer(TOKEN.to_string()),
+                &QueryTransportConnectionIdentity::default(),
+            )
+            .expect("authenticated admin principal");
+        let scope = GraphScope::new(namespace, GraphId::new("default").expect("valid graph id"));
+
+        for action in [QueryTransportAction::Read, QueryTransportAction::Write] {
+            assert!(
+                service.authorize_any_action(&session, &scope, &[action], "test").is_err(),
+                "Admin must not authorize {action:?} implicitly"
+            );
+        }
+        assert!(service
+            .authorize_any_action(&session, &scope, &[QueryTransportAction::Admin], "test")
+            .is_ok());
     }
 }

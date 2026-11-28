@@ -94,6 +94,7 @@
         "create": { "type": "boolean" },
         "token": { "type": "string", "pattern": "^$|^.{32,}$" },
         "preserveGeneratedToken": { "type": "boolean" },
+        "queryScopeIncludeDescendants": { "type": "boolean" },
         "externalSecret": {
           "type": "object",
           "properties": {

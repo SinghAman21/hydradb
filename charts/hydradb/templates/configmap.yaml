@@ -66,6 +66,7 @@ data:
   GRAPH_ADVERTISED_BOLT_ADDR: {{ include "hydradb.advertisedBoltAddress" . | quote }}
   GRAPH_BOLT_NODE_ADDRESSES: {{ include "hydradb.nodeAddresses" . | quote }}
   GRAPH_AUTH_TOKEN_FILE: "/var/run/secrets/hydradb/{{ .Values.auth.secretKey }}"
+  GRAPH_QUERY_SCOPE_INCLUDE_DESCENDANTS: {{ .Values.auth.queryScopeIncludeDescendants | quote }}
   GRAPH_TLS_CERTIFICATE: /var/run/secrets/hydradb/public/tls.crt
   GRAPH_TLS_PRIVATE_KEY: /var/run/secrets/hydradb/public/tls.key
   GRAPH_ALLOW_PLAINTEXT: {{ not .Values.tls.public.enabled | quote }}

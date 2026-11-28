@@ -33,6 +33,9 @@ auth:
   create: true
   token: ""
   preserveGeneratedToken: true
+  # Legacy opt-in: let the shared token reach child namespaces of graph.namespace.
+  # Keep false unless tenants share one token.
+  queryScopeIncludeDescendants: false
   externalSecret:
     enabled: false
     targetSecretName: ""

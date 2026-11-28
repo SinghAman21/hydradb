@@ -5025,13 +5025,8 @@ fn authorize_query_transport_scope(
     scope: &GraphScope,
     action: QueryTransportAction,
 ) -> Result<()> {
-    if runtime.config.scope_authorizer.authorize(principal, scope, action)
-        || (action != QueryTransportAction::Admin
-            && runtime
-                .config
-                .scope_authorizer
-                .authorize(principal, scope, QueryTransportAction::Admin))
-    {
+    // `Admin` does not grant the requested transport action.
+    if runtime.config.scope_authorizer.authorize(principal, scope, action) {
         return Ok(());
     }
     runtime.metrics.namespace_access_denials.fetch_add(1, Ordering::Relaxed);
@@ -5290,5 +5285,46 @@ fn transport_remote_error(
             dialect: "QueryTransport",
             feature,
         },
+    }
+}
+
+#[cfg(all(test, feature = "query-transport"))]
+mod tests {
+    use super::*;
+
+    fn scope(namespace: &str) -> GraphScope {
+        GraphScope::new(
+            NamespacePath::parse(namespace).expect("valid namespace"),
+            GraphId::new("default").expect("valid graph id"),
+        )
+    }
+
+    fn grant(include_descendants: bool) -> QueryTransportScopeGrant {
+        let root = scope("production");
+        QueryTransportScopeGrant::graph_namespace(
+            root.namespace,
+            root.graph_id,
+            include_descendants,
+            [
+                QueryTransportAction::Read,
+                QueryTransportAction::Write,
+                QueryTransportAction::Cancel,
+            ],
+        )
+    }
+
+    #[test]
+    fn grant_without_descendants_denies_child_namespace() {
+        let grant = grant(false);
+        assert!(grant.allows(&scope("production"), QueryTransportAction::Read));
+        assert!(!grant.allows(&scope("production/other-tenant"), QueryTransportAction::Read));
+        assert!(!grant.allows(&scope("production/other-tenant"), QueryTransportAction::Write));
+    }
+
+    #[test]
+    fn grant_with_descendants_allows_child_namespace() {
+        let grant = grant(true);
+        assert!(grant.allows(&scope("production/other-tenant"), QueryTransportAction::Read));
+        assert!(grant.allows(&scope("production/other-tenant"), QueryTransportAction::Write));
     }
 }
